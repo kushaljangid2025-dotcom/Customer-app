@@ -200,6 +200,16 @@ body.noauth>header,body.noauth>main,body.noauth>#add,body.noauth>dialog:not(#aut
       <label>Time (खाली = सुबह 10:00)<input type="time" id="f_followtime"></label>
       <label>Customer Remark / Note<textarea id="f_remark" rows="3" placeholder="मीटिंग या कॉल का मुख्य नोट लिखें…"></textarea></label>
     </section>
+    <section class="stack" id="remsec">
+      <h3>⏰ Reminder लगाएँ</h3>
+      <label>क्या याद दिलाना है<input id="f_rtext" maxlength="200" placeholder="जैसे: quotation भेजना"></label>
+      <label>Reminder date<input type="date" id="f_rdate"></label>
+      <label>Reminder time (खाली = सुबह 10:00)<input type="time" id="f_rtime"></label>
+      <div id="f_pushbox" hidden>
+        <button type="button" id="f_pushbtn">🔔 Phone notification चालू करें</button>
+        <div class="muted" id="f_pushnote" role="status">App बंद होने पर notification के लिए इसे एक बार Allow करें।</div>
+      </div>
+    </section>
     <div id="err" role="alert"></div>
     <button type="submit" class="primary" id="save">💾 Save Customer</button>
   </form>
@@ -325,6 +335,7 @@ function showForm(c){
   setType(c?fixType(c.type):"");
   paintStar();
   photo=safePhoto(c&&c.photo);paintPhoto();
+  $("f_rtext").value=$("f_rdate").value=$("f_rtime").value="";remId="";
   $("contacts").replaceChildren();
   const list=c?contactsOf(c):[];(list.length?list:[{}]).forEach(addContact);
   $("scanbox").hidden=!!c||!$("scanbox").dataset.ok;
@@ -377,6 +388,8 @@ $("f").onsubmit=async e=>{
   e.preventDefault();
   const d=readForm(),err=m=>$("err").textContent=m;
   const bad=[d.cemail,...d.contacts.map(p=>p.email)].find(m=>m&&!/^\S+@\S+\.\S+$/.test(m));
+  const rem={text:$("f_rtext").value.trim(),date:$("f_rdate").value,time:$("f_rtime").value},wantsRem=rem.text||rem.date||rem.time;
+  if(wantsRem&&!rem.date)return err("Reminder की date चुनें।");
   if(!hasData({...d,gmap:""}))return err("Enter at least one detail besides the location.");
   if(bad)return err("Check this email ID: "+bad);
   if(d.gst&&!GST.test(d.gst))return err("Check the GST number (15 characters) or leave it blank.");
@@ -386,7 +399,10 @@ $("f").onsubmit=async e=>{
   d.type=d.type||"New";
   const before=items.find(c=>c.id===editing);if(before&&before.followdone)d.followdone=before.followdone;
   $("save").disabled=true;
-  try{const col=db.collection("customers");await (editing?col.doc(editing):col.doc()).set(d);$("dlg").close()}
+  if(askPush&&(wantsRem||d.followup))askPush();
+  try{const col=db.collection("customers"),ref=editing?col.doc(editing):col.doc();await ref.set(d);editing=ref.id;
+    if(wantsRem){const rc=db.collection("reminders"),doc=remId?rc.doc(remId):rc.doc();remId=doc.id;await doc.set({...rem,text:rem.text||"Follow-up",cid:ref.id,company:title(d),done:false})}
+    $("dlg").close()}
   catch(x){err("Couldn't save. Check your connection, storage or edit access.")}
   $("save").disabled=false;
 };
@@ -404,7 +420,7 @@ function ring(){
     for(const at of [0,.35,.7]){const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=880;g.gain.value=.2;o.connect(g).connect(audio.destination);o.start(audio.currentTime+at);o.stop(audio.currentTime+at+.2)}
   }catch(x){}
 }
-let reminders=[];
+let reminders=[],remId="",askPush=null;
 const remKey=r=>r.date+" "+(r.time||"10:00");
 const dmy=k=>k.slice(0,10).split("-").reverse().join("-")+k.slice(10);
 const isDue=k=>new Date(k.replace(" ","T")).getTime()<=Date.now();
@@ -905,10 +921,11 @@ async function remindCall(body){
 const subId=async s=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s.endpoint)))].slice(0,16).map(b=>b.toString(16).padStart(2,"0")).join("");
 const pushOk=()=>"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
 async function saveSub(s){await upsert([{collection:"push",id:await subId(s),data:{sub:s.toJSON()}}])}
-async function pushOn(){
-  const say=m=>$("pushnote").textContent=m;
+async function pushOn(quiet){
+  quiet=quiet===true;
+  const say=m=>$("pushnote").textContent=$("f_pushnote").textContent=m;
   if(!pushOk())return say("इस browser में notification नहीं चलता। Chrome में खोलें।");
-  $("pushbtn").disabled=true;say("रुकिए…");
+  $("pushbtn").disabled=$("f_pushbtn").disabled=true;say("रुकिए…");
   try{
     if(await Notification.requestPermission()!=="granted")say("Notification की permission बंद है। Chrome की site settings में Allow करें।");
     else{
@@ -916,12 +933,12 @@ async function pushOn(){
       const reg=await navigator.serviceWorker.ready,{key}=await remindCall({action:"key"});
       const bytes=Uint8Array.from(atob(key.replace(/-/g,"+").replace(/_/g,"/")),x=>x.charCodeAt(0));
       const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
-      await saveSub(sub);
-      const {sent}=await remindCall({action:"test"});
-      say(sent?"✅ चालू है। एक test notification भेजा है।":"चालू हुआ, पर test notification नहीं गया।");
+      await saveSub(sub);$("f_pushbox").hidden=quiet;
+      if(quiet)say("✅ इस phone पर notification चालू है।");
+      else{const {sent}=await remindCall({action:"test"});say(sent?"✅ चालू है। एक test notification भेजा है।":"चालू हुआ, पर test notification नहीं गया।")}
     }
   }catch(e){say("चालू नहीं हुआ ("+(e.message||"internet check करें")+")। sw.js file GitHub पर होनी चाहिए।")}
-  $("pushbtn").disabled=false;
+  $("pushbtn").disabled=$("f_pushbtn").disabled=false;
 }
 async function pushOff(){
   if(!pushOk())return;
@@ -1004,8 +1021,9 @@ function startCloud(){
   downloads={save:async({filename,data})=>{const a=el("a");a.href=URL.createObjectURL(new Blob([data],{type:"text/csv"}));a.download=filename;document.body.append(a);a.click();a.remove()}};
   $("gps").hidden=false;
   setupScan(cloudAI);
-  $("pushbox").hidden=false;$("pushbtn").onclick=pushOn;
-  if(pushOk()&&Notification.permission==="granted")navigator.serviceWorker.getRegistration().then(r=>r&&r.pushManager.getSubscription()).then(s=>{if(s)$("pushnote").textContent="✅ इस phone पर notification चालू है।"});
+  $("pushbox").hidden=$("f_pushbox").hidden=false;$("pushbtn").onclick=$("f_pushbtn").onclick=()=>pushOn(false);
+  askPush=()=>{if(pushOk()&&Notification.permission!=="denied")pushOn(Notification.permission==="granted"&&$("f_pushbox").hidden)};
+  if(pushOk()&&Notification.permission==="granted")navigator.serviceWorker.getRegistration().then(r=>r&&r.pushManager.getSubscription()).then(s=>{if(s){$("pushnote").textContent="✅ इस phone पर notification चालू है।";$("f_pushbox").hidden=true}});
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&session_&&loaded)load()});
   if(session_){$("status").textContent="Online data load हो रहा है…";load()}else showAuth();
 }
