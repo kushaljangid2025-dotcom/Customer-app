@@ -148,6 +148,7 @@ body.noauth>header,body.noauth>main,body.noauth>#add,body.noauth>dialog:not(#aut
 <dialog id="dlg">
   <div class="top"><h2 id="dtitle">New Customer Entry</h2><button type="button" id="close" aria-label="Close">✕</button></div>
   <form id="f" novalidate>
+    <div id="draftbar" class="muted" hidden><span>✏️ पिछला अधूरा form वापस आ गया है।</span> <button type="button" id="fresh" class="link">नया खाली form</button></div>
     <section class="scan" id="scanbox" hidden>
       <h3>📷 Card / Pamphlet / Board Photo (AI Auto-Fill)</h3>
       <div class="muted">फोटो अपलोड करें, उस पर छपी डिटेल्स भरकर सेव होंगी। भरने के बाद फोटो से मिलान करें।</div>
@@ -316,25 +317,45 @@ $("pfile").onchange=async()=>{
 };
 function paintStar(){const on=$("f_star").value==="Yes",b=$("starbtn");b.textContent=on?"⭐ Important customer":"☆ Important में जोड़ें";b.setAttribute("aria-pressed",on)}
 $("starbtn").onclick=()=>{$("f_star").value=$("f_star").value?"":"Yes";paintStar()};
-function showForm(c){
-  session++;editing=c?c.id:null;$("err").textContent="";$("note").textContent="";
+function showForm(c,draft){
+  session++;editing=c?c.id:null;skipDraft=false;newOpen=!c;const src=c||draft;$("draftbar").hidden=!draft;$("err").textContent="";$("note").textContent="";
   $("dtitle").textContent=c?"Edit Customer":"New Customer Entry";
-  for(const [k] of FIELDS)if(k!=="type")$("f_"+k).value=c?(c[k]||""):"";
+  for(const [k] of FIELDS)if(k!=="type")$("f_"+k).value=src?(src[k]||""):"";
   if(!$("f_future").value)$("f_future").value="No";
   if(!$("f_priority").value)$("f_priority").value="Medium";
-  setType(c?fixType(c.type):"");
+  setType(src?fixType(src.type):"");
   paintStar();
-  photo=safePhoto(c&&c.photo);paintPhoto();
+  photo=safePhoto(src&&src.photo);paintPhoto();
   $("contacts").replaceChildren();
-  const list=c?contactsOf(c):[];(list.length?list:[{}]).forEach(addContact);
+  const list=src?contactsOf(src):[];(list.length?list:[{}]).forEach(addContact);
   $("scanbox").hidden=!!c||!$("scanbox").dataset.ok;
   if(!$("dlg").open)$("dlg").showModal();
   $("dlg").scrollTop=0;
   paintGps();
   $("gps").disabled=false;$("gps").textContent="📡 Auto GPS";
-  if(!c&&!$("gps").hidden)detect(true);
+  if(!c&&!$("f_gmap").value&&!$("gps").hidden)detect(true);
 }
-$("add").onclick=()=>showForm();
+// अधूरा form अपने-आप save (इसी phone में), Back दबाने पर भी वापस मिलेगा
+const DKEY="customer-draft-v1";let skipDraft=false,draftTimer=0,newOpen=false;
+const readDraft=()=>{try{const x=JSON.parse(localStorage.getItem(DKEY)||"null");return x&&x.d&&hasData({...x.d,gmap:""})?x.d:null}catch(e){return null}};
+function clearDraft(){clearTimeout(draftTimer);skipDraft=true;try{localStorage.removeItem(DKEY)}catch(e){}}
+function saveDraft(){
+  clearTimeout(draftTimer);
+  if(editing||skipDraft||!newOpen)return;
+  const d=readForm();
+  try{
+    if(!hasData({...d,gmap:""})){localStorage.removeItem(DKEY);return}
+    try{localStorage.setItem(DKEY,JSON.stringify({d,at:Date.now()}))}
+    catch(e){d.photo="";localStorage.setItem(DKEY,JSON.stringify({d,at:Date.now()}))}
+  }catch(e){}
+}
+const later=()=>{clearTimeout(draftTimer);draftTimer=setTimeout(saveDraft,300)};
+$("f").addEventListener("input",later);$("f").addEventListener("change",later);$("f").addEventListener("click",later);
+$("dlg").addEventListener("close",saveDraft);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)saveDraft()});
+addEventListener("pagehide",saveDraft);
+$("fresh").onclick=()=>{clearDraft();showForm()};
+$("add").onclick=()=>showForm(null,readDraft());
 $("close").onclick=()=>$("dlg").close();
 $("dlg").addEventListener("close",()=>{if(!$("dlg").open)session++});
 
@@ -385,9 +406,10 @@ $("f").onsubmit=async e=>{
   if(dup)return err("This GST number is already saved under "+title(dup)+".");
   d.type=d.type||"New";
   const before=items.find(c=>c.id===editing);if(before&&before.followdone)d.followdone=before.followdone;
+  d.created=(before&&before.created)||new Date().toISOString();
   $("save").disabled=true;
   if(askPush&&d.followup)askPush();
-  try{const col=db.collection("customers");await (editing?col.doc(editing):col.doc()).set(d);$("dlg").close()}
+  try{const col=db.collection("customers");await (editing?col.doc(editing):col.doc()).set(d);if(!editing)clearDraft();$("dlg").close()}
   catch(x){err("Couldn't save. Check your connection, storage or edit access.")}
   $("save").disabled=false;
 };
@@ -463,10 +485,14 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)renderDue(
 let chip="";
 const today=()=>{const d=new Date();return [d.getFullYear(),d.getMonth()+1,d.getDate()].map(x=>String(x).padStart(2,"0")).join("-")};
 $("chips").onclick=e=>{const b=e.target.closest("button");if(!b)return;chip=b.dataset.v;for(const x of $("chips").children)x.setAttribute("aria-pressed",x===b);render()};
+// क्रम: सबसे नया customer सबसे ऊपर; नंबर पुराने से नए की तरफ़ 1,2,3… (जगह कभी नहीं बदलती)
+const born=c=>{const t=Date.parse(c.created||"");return isNaN(t)?(parseInt(String(c.id).slice(0,8),36)||0):t};
+let numOf=new Map();
 function render(){
+  numOf=new Map([...items].sort((a,b)=>born(a)-born(b)||String(a.id).localeCompare(String(b.id))).map((c,i)=>[c.id,i+1]));
   renderDue();
   const q=$("q").value.trim().toLowerCase(),t=$("tf").value;
-  const shown=items.filter(c=>!t||fixType(c.type)===t).filter(c=>!chip||(chip==="star"?c.star==="Yes":chip==="today"?c.followup===today():c.priority===chip)).filter(c=>!q||text(c).toLowerCase().includes(q)).sort((a,b)=>(b.star==="Yes")-(a.star==="Yes")||title(a).localeCompare(title(b)));
+  const shown=items.filter(c=>!t||fixType(c.type)===t).filter(c=>!chip||(chip==="star"?c.star==="Yes":chip==="today"?c.followup===today():c.priority===chip)).filter(c=>!q||text(c).toLowerCase().includes(q)).sort((a,b)=>born(b)-born(a)||String(b.id).localeCompare(String(a.id)));
   $("count").textContent=loaded?shown.length+" / "+items.length+" Customers":"";
   $("export").hidden=!(downloads&&items.length);
   $("empty").hidden=!loaded||shown.length>0;
@@ -621,6 +647,7 @@ function row(c){
     };
     info.append(b);
   }
+  {const t=new Date(c.created||"");li.append(el("div","No. "+(numOf.get(c.id)||"")+(isNaN(t)?"":" · 🗓️ Added: "+t.toLocaleDateString("en-GB",{day:"2-digit",month:"2-digit",year:"numeric"})+" · "+t.toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})),"muted"))}
   li.append(info);
 
   const foot=el("div",null,"foot"),sched=el("button","📅 Schedule Call","sched"),acts=el("div",null,"row");
@@ -705,7 +732,7 @@ async function setupScan(ai){
         for(const k of ["company","cemail","gst","address","brand","model"])d[k]=str(x&&x[k]);
         d.gst=d.gst.toUpperCase().replace(/\s/g,"");if(!GST.test(d.gst))d.gst="";
         d.contacts=(x&&Array.isArray(x.contacts)?x.contacts:[]).map(p=>Object.fromEntries(CF.map(([k])=>[k,str(p&&p[k])]))).filter(filled);
-        d.future="No";d.priority="Medium";return d;
+        d.future="No";d.priority="Medium";d.created=new Date().toISOString();return d;
       }).filter(hasData);
       if(!found.length)return say("No customer details found. Try a sharper, closer photo.");
       if(found.length===1){
@@ -729,7 +756,7 @@ async function setupScan(ai){
       say("Saved "+count+" from the photo"+(dups.length?". "+dups.length+" already in your list, not saved":"")+".");
       if(cancelled())return;
       if(found.length!==1){$("dlg").close();return}
-      if(added.length){showForm(added[0]);$("err").textContent="Saved from the photo. Check the details against it."}
+      if(added.length){clearDraft();showForm(added[0]);$("err").textContent="Saved from the photo. Check the details against it."}
       else if(dups[0][0].id){
         const [old,d]=dups[0],have=contactsOf(old),key=p=>norm(p.name)+"|"+norm(p.mobile)+"|"+norm(p.email),merged={...old};
         for(const [k] of FIELDS)if(!merged[k]&&k!=="type")merged[k]=d[k];
