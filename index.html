@@ -270,7 +270,15 @@ const GST=/^\d{2}[A-Z]{5}\d{4}[A-Z][0-9A-Z]{3}$/;
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 const filled=p=>p&&CF.some(([k])=>p[k]);
-const contactsOf=c=>(Array.isArray(c.contacts)?c.contacts:[{name:c.name,mobile:c.mobile,email:c.email}]).filter(filled);
+// Mobile: सिर्फ़ 10 अंक, बिना space/dash/+91. एक से ज़्यादा number हों तो हर number अलग contact।
+const tenDigits=v=>{let d=String(v||"").replace(/\D/g,"");if(d.length>10&&d.startsWith("91")&&d.length<=12)d=d.slice(2);else if(d.length>10&&d.startsWith("0"))d=d.slice(1);return d.slice(0,10)};
+const splitContacts=list=>list.flatMap(p=>{
+  const raw=String(p.mobile||"");if(!raw)return [p];
+  let parts=raw.split(/[,\/;|&\n]+/).map(x=>x.trim()).filter(x=>/\d/.test(x));
+  if(parts.length<2){const d=raw.replace(/\D/g,"");parts=d.length===20?[d.slice(0,10),d.slice(10)]:[raw]}
+  return parts.map(x=>({...p,mobile:tenDigits(x)}));
+});
+const contactsOf=c=>splitContacts((Array.isArray(c.contacts)?c.contacts:[{name:c.name,mobile:c.mobile,email:c.email}]).filter(filled));
 const fixType=t=>t==="Competition"?"Competitor":(t||"");
 const title=c=>c.company||(contactsOf(c)[0]||{}).name||"(No company name)";
 const hasData=d=>["company","cemail","gst","brand","model","hp","address","gmap","plan","remark"].some(k=>d[k])||d.contacts.length>0||!!d.photo;
@@ -284,12 +292,14 @@ function addContact(p={}){
   const box=el("div",null,"contact"),head=el("div",null,"head"),grid=el("div",null,"two"),rm=el("button","Remove","link danger");
   rm.type="button";rm.onclick=()=>{box.remove();number()};
   head.append(el("strong",""),rm);
-  for(const [k,l,type] of CF){const i=el("input");i.type=type;i.dataset.k=k;i.placeholder=l;i.setAttribute("aria-label",l);i.value=p[k]||"";grid.append(i)}
+  for(const [k,l,type] of CF){const i=el("input");i.type=type;i.dataset.k=k;i.placeholder=l;i.setAttribute("aria-label",l);i.value=p[k]||"";
+    if(k==="mobile"){i.inputMode="numeric";i.autocomplete="off";i.addEventListener("input",()=>{const v=tenDigits(i.value);if(i.value!==v)i.value=v})}
+    grid.append(i)}
   box.append(head,grid);$("contacts").append(box);number();return box;
 }
 function number(){[...$("contacts").children].forEach((x,i)=>x.querySelector("strong").textContent="Contact #"+(i+1))}
 $("more").onclick=()=>addContact().querySelector("input").focus();
-const readContacts=()=>[...$("contacts").children].map(x=>Object.fromEntries([...x.querySelectorAll("input")].map(i=>[i.dataset.k,i.value.trim()]))).filter(filled);
+const readContacts=()=>[...$("contacts").children].map(x=>Object.fromEntries([...x.querySelectorAll("input")].map(i=>[i.dataset.k,i.dataset.k==="mobile"?tenDigits(i.value):i.value.trim()]))).filter(filled);
 const readForm=()=>{
   const d={};for(const [k] of FIELDS)if(k!=="type")d[k]=$("f_"+k).value.trim();
   d.type=getType();d.gst=d.gst.toUpperCase().replace(/\s/g,"");d.contacts=readContacts();d.photo=photo;return d;
@@ -400,6 +410,8 @@ $("f").onsubmit=async e=>{
   const bad=[d.cemail,...d.contacts.map(p=>p.email)].find(m=>m&&!/^\S+@\S+\.\S+$/.test(m));
   if(!hasData({...d,gmap:""}))return err("Enter at least one detail besides the location.");
   if(bad)return err("Check this email ID: "+bad);
+  const badNo=d.contacts.find(p=>p.mobile&&!/^\d{10}$/.test(p.mobile));
+  if(badNo)return err("Mobile number ठीक 10 अंक का होना चाहिए (बिना space): "+badNo.mobile);
   if(d.gst&&!GST.test(d.gst))return err("Check the GST number (15 characters) or leave it blank.");
   if(d.gmap&&!mapLink(d.gmap))return err("Paste a Google Maps link or coordinates such as 22.93291, 72.45679.");
   const dup=d.gst&&items.find(c=>c.gst===d.gst&&c.id!==editing);
@@ -699,7 +711,7 @@ $("file").onchange=async()=>{
       d.contacts=[];
       for(let i=1;lower.some(h=>h.startsWith("contact "+i+" "));i++)d.contacts.push(Object.fromEntries(CF.map(([k])=>[k,get("contact "+i+" "+k)])));
       if(!d.contacts.length)d.contacts=[{name:get("customer name"),designation:"",mobile:get("mobile number"),email:get("email")}];
-      d.contacts=d.contacts.filter(filled);
+      d.contacts=splitContacts(d.contacts.filter(filled));
       if(!hasData(d)||known.some(c=>(d.gst&&c.gst===d.gst)||signature(c)===signature(d)))continue;
       await db.collection("customers").doc().set(d);known.push(d);n++;
     }
@@ -732,6 +744,7 @@ async function setupScan(ai){
         for(const k of ["company","cemail","gst","address","brand","model"])d[k]=str(x&&x[k]);
         d.gst=d.gst.toUpperCase().replace(/\s/g,"");if(!GST.test(d.gst))d.gst="";
         d.contacts=(x&&Array.isArray(x.contacts)?x.contacts:[]).map(p=>Object.fromEntries(CF.map(([k])=>[k,str(p&&p[k])]))).filter(filled);
+        d.contacts=splitContacts(d.contacts);
         d.future="No";d.priority="Medium";d.created=new Date().toISOString();return d;
       }).filter(hasData);
       if(!found.length)return say("No customer details found. Try a sharper, closer photo.");
