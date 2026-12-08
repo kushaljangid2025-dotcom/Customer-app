@@ -224,6 +224,7 @@ body.noauth>header,body.noauth>main,body.noauth>#add,body.noauth>dialog:not(#aut
     <input id="pin2" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="PIN दोबारा डालें" aria-label="Confirm PIN">
     <div id="perr" role="alert"></div>
     <button type="button" class="primary" id="pok"></button>
+    <button type="button" class="primary" id="pfp" hidden></button>
     <button type="button" id="plock">अभी Lock करें</button>
     <button type="button" id="pforgot" class="link">PIN भूल गए? Recovery code डालें</button>
     <button type="button" id="pcancel">बंद करें</button>
@@ -953,7 +954,9 @@ function startLocal(){
 }
 const PKEY="customer-pin-v1";
 const getPin=()=>{try{return JSON.parse(localStorage.getItem(PKEY)||"null")}catch(x){return null}};
-const putPin=v=>{try{v?localStorage.setItem(PKEY,JSON.stringify(v)):localStorage.removeItem(PKEY);return true}catch(x){return false}};
+const FKEY="customer-fp-v1";
+const fpId=()=>{try{return localStorage.getItem(FKEY)}catch(x){return null}};
+const putPin=v=>{try{if(!v)localStorage.removeItem(FKEY);v?localStorage.setItem(PKEY,JSON.stringify(v)):localStorage.removeItem(PKEY);return true}catch(x){return false}};
 async function hash(value,salt){
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(value),"PBKDF2",false,["deriveBits"]);
   const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:new TextEncoder().encode(salt),iterations:100000},key,256);
@@ -973,6 +976,28 @@ function pinScreen(next){
   $("pok").textContent={set:"PIN save करें",unlock:"Open",recover:"PIN हटाएँ",manage:"PIN हटाएँ",code:"मैंने लिख लिया"}[next];
   $("plock").hidden=next!=="manage";$("pforgot").hidden=next!=="unlock";$("pcancel").hidden=!((next==="set"&&!mustPin)||next==="manage");
   const d=$("pindlg");if(d.open&&lock){d.close()}if(!d.open)d.showModal();
+  fpPaint(next);if(next==="unlock")setTimeout(fpTry,400);
+}
+const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))),unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+async function fpAvail(){try{return !!(window.PublicKeyCredential&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch(x){return false}}
+async function fpEnable(){
+  const cr=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:"Customer App"},user:{id:rnd(16),name:"owner",displayName:"Owner"},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required",residentKey:"discouraged"},timeout:60000}});
+  localStorage.setItem(FKEY,b64(cr.rawId));
+}
+async function fpCheck(){
+  await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:"public-key",id:unb64(fpId())}],userVerification:"required",timeout:60000}});
+}
+async function fpTry(){
+  if(mode!=="unlock"||!fpId())return;
+  try{await fpCheck();if(mode==="unlock"){const p=getPin();if(p){p.tries=0;p.until=0;putPin(p)}unlock()}}catch(x){$("perr").textContent="Fingerprint नहीं मिला। PIN डालें।"}
+}
+async function fpPaint(next){
+  const b=$("pfp");b.hidden=true;
+  if(next==="unlock"){if(fpId()&&await fpAvail()&&mode===next){b.hidden=false;b.textContent="👆 Fingerprint से खोलें";b.onclick=fpTry}}
+  else if(next==="manage"){if(await fpAvail()&&mode===next){b.hidden=false;
+    const on=!!fpId();b.textContent=on?"Fingerprint बंद करें":"👆 Fingerprint चालू करें";
+    b.onclick=async()=>{try{if(on)localStorage.removeItem(FKEY);else await fpEnable();$("perr").textContent=on?"Fingerprint बंद।":"Fingerprint चालू हो गया।";fpPaint("manage")}catch(x){$("perr").textContent="Fingerprint चालू नहीं हुआ। Phone में fingerprint लगा है या नहीं देखें।"}}}}
 }
 function unlock(){mode="";document.body.classList.remove("locked");$("pindlg").close()}
 const locked=()=>mode==="unlock"||mode==="recover";
