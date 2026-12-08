@@ -828,8 +828,9 @@ $("q").oninput=render;$("tf").onchange=render;
 $("export").onclick=async()=>{
   const cell=v=>{v=String(v||"");if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
   const n=Math.max(1,...items.map(c=>contactsOf(c).length)),slots=[...Array(n).keys()];
-  const head=[...FIELDS.map(f=>f[1]),...slots.flatMap(i=>CF.map(([k])=>"Contact "+(i+1)+" "+k))];
-  const csv=[head.map(cell),...items.map(c=>{const p=contactsOf(c);return[...FIELDS.map(([k])=>cell(value(c,k))),...slots.flatMap(i=>CF.map(([k])=>cell(p[i]&&p[i][k])))]})].map(r=>r.join(",")).join("\r\n");
+  const dmy=c=>{const t=new Date(c.created||"");if(isNaN(t))return "";const z=n=>String(n).padStart(2,"0");return z(t.getDate())+"-"+z(t.getMonth()+1)+"-"+t.getFullYear()};
+  const head=["Date Added",...FIELDS.map(f=>f[1]),...slots.flatMap(i=>CF.map(([k])=>"Contact "+(i+1)+" "+k))];
+  const csv=[head.map(cell),...items.map(c=>{const p=contactsOf(c);return[cell(dmy(c)),...FIELDS.map(([k])=>cell(value(c,k))),...slots.flatMap(i=>CF.map(([k])=>cell(p[i]&&p[i][k])))]})].map(r=>r.join(",")).join("\r\n");
   try{await downloads.save({filename:"customers.csv",data:"﻿"+csv})}catch(x){if(x.code!=="declined")$("status").textContent="Couldn't download the file here."}
 };
 function parseCSV(t){
