@@ -706,7 +706,7 @@ function row(c){
     };
     info.append(b);
   }
-  {const t=new Date(c.created||"");li.append(el("div","No. "+(numOf.get(c.id)||"")+(isNaN(t)?"":" · 🗓️ Added: "+t.toLocaleDateString("en-GB",{day:"2-digit",month:"2-digit",year:"numeric"})+" · "+t.toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})),"muted"))}
+  {const t=new Date(c.created||"");li.append(el("div","No. "+(numOf.get(c.id)||"")+(isNaN(t)?"":" · 🗓️ Added: "+t.toLocaleDateString("en-GB",{day:"2-digit",month:"2-digit",year:"numeric"})),"muted"))}
   li.append(info);
 
   const foot=el("div",null,"foot"),sched=el("button","📅 Schedule Call","sched"),acts=el("div",null,"row");
@@ -755,7 +755,7 @@ function paintDetail(){
   cell("📍 Address",[c.address,c.gmap&&"("+c.gmap.replace(/^GPS:\s*/i,"")+")"].filter(Boolean).join(" "),true,c.address||true);
   cell("💬 Remark",c.remark,true);
   const t0=new Date(c.created||"");
-  cell("🗓️ Added","No. "+(numOf.get(c.id)||"")+(isNaN(t0)?"":" · "+stamp(c.created)));
+  cell("🗓️ Added","No. "+(numOf.get(c.id)||"")+(isNaN(t0)?"":" · "+new Date(c.created).toLocaleDateString("en-GB",{day:"2-digit",month:"2-digit",year:"numeric"})));
   head.replaceChildren(el("div",title(c),"cname"),tags);
   if(safePhoto(c.photo)){const im=el("img",null,"bigphoto");im.src=c.photo;im.alt="Photo of "+title(c);head.append(im)}
   head.append(grid);
