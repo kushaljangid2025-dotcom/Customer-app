@@ -995,7 +995,8 @@ async function fpTry(){
 async function fpPaint(next){
   const b=$("pfp");b.hidden=true;
   if(next==="unlock"){if(fpId()&&await fpAvail()&&mode===next){b.hidden=false;b.textContent="👆 Fingerprint से खोलें";b.onclick=fpTry}}
-  else if(next==="manage"){if(await fpAvail()&&mode===next){b.hidden=false;
+  else if(next==="manage"){if(!(await fpAvail())&&mode===next){b.hidden=false;b.textContent="👆 Fingerprint चालू करें";b.onclick=()=>{$("perr").textContent=window.isSecureContext&&window.top===window?"इस phone/browser में fingerprint उपलब्ध नहीं है। Phone की Settings में fingerprint जोड़ें, फिर Chrome में ऐप खोलें।":"Fingerprint यहाँ नहीं चलता। ऐप को GitHub वाले link से Chrome में खोलें।"}}
+  else if(mode===next){b.hidden=false;
     const on=!!fpId();b.textContent=on?"Fingerprint बंद करें":"👆 Fingerprint चालू करें";
     b.onclick=async()=>{try{if(on)localStorage.removeItem(FKEY);else await fpEnable();$("perr").textContent=on?"Fingerprint बंद।":"Fingerprint चालू हो गया।";fpPaint("manage")}catch(x){$("perr").textContent="Fingerprint चालू नहीं हुआ। Phone में fingerprint लगा है या नहीं देखें।"}}}}
 }
