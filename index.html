@@ -191,7 +191,6 @@ body.noauth>header,body.noauth>main,body.noauth>#add,body.noauth>dialog:not(#aut
     <section>
       <h3>⚙️ At Present Use / Product Mentioned</h3>
       <div class="two"><label>Brand Name<input id="f_brand" placeholder="जैसे: ELGi, Atlas"></label><label>Model Name<input id="f_model" placeholder="जैसे: EG 22 / EN 15"></label></div>
-      <label>Machine HP<input id="f_hp" inputmode="decimal" maxlength="12" placeholder="जैसे: 10"></label>
     </section>
     <section>
       <div class="head"><h3>📍 Location / Address (Auto Save / Manual)</h3><button type="button" class="link" id="gps" hidden>📡 Auto GPS</button></div>
@@ -302,7 +301,7 @@ body.noauth>header,body.noauth>main,body.noauth>#add,body.noauth>dialog:not(#aut
   </div>
 </dialog>
 <script>
-const FIELDS=[["company","Company name"],["type","Customer type"],["cemail","Company email"],["gst","GST number"],["brand","Brand name"],["model","Model name"],["hp","Machine HP"],["address","Address"],["gmap","Google location (paste Maps link or coordinates)"],["future","Future requirement"],["status","Customer status"],["plan","Next expansion plan"],["priority","Priority"],["followup","Follow-up date"],["followtime","Follow-up time"],["remark","Remark"],["star","Important"]];
+const FIELDS=[["company","Company name"],["type","Customer type"],["cemail","Company email"],["gst","GST number"],["brand","Brand name"],["model","Model name"],["address","Address"],["gmap","Google location (paste Maps link or coordinates)"],["future","Future requirement"],["status","Customer status"],["plan","Next expansion plan"],["priority","Priority"],["followup","Follow-up date"],["followtime","Follow-up time"],["remark","Remark"],["star","Important"]];
 const CF=[["name","Person name","text"],["designation","Designation","text"],["mobile","Mobile number","tel"],["email","Person email ID","email"]];
 const TYPES=["New","Existing","Competitor","Inquiry"];
 const GST=/^\d{2}[A-Z]{5}\d{4}[A-Z][0-9A-Z]{3}$/;
@@ -320,7 +319,7 @@ const splitContacts=list=>list.flatMap(p=>{
 const contactsOf=c=>splitContacts((Array.isArray(c.contacts)?c.contacts:[{name:c.name,mobile:c.mobile,email:c.email}]).filter(filled));
 const fixType=t=>t==="Competition"?"Competitor":(t||"");
 const title=c=>c.company||(contactsOf(c)[0]||{}).name||"(No company name)";
-const hasData=d=>["company","cemail","gst","brand","model","hp","address","gmap","plan","remark"].some(k=>d[k])||d.contacts.length>0||!!d.photo;
+const hasData=d=>["company","cemail","gst","brand","model","address","gmap","plan","remark"].some(k=>d[k])||d.contacts.length>0||!!d.photo;
 let db=null,downloads=null,items=[],editing=null,open=new Set(),loaded=false,session=0;
 
 $("cats").append(...TYPES.map(t=>{const l=el("label"),i=el("input");i.type="radio";i.name="type";i.value=t;l.append(i,el("span",t));return l}));
@@ -638,7 +637,6 @@ function row(c){
   tags.append(el("span",c.status||(c.future==="Yes"?"Future Requirement":"No Requirement"),"tag"));
   if(c.priority)tags.append(el("span",c.priority,"tag pr-"+c.priority));
   if(type)tags.append(el("span",type,"tag c-"+type));
-  if(c.hp)tags.append(el("span","⚡ "+String(c.hp).replace(/\s*hp$/i,"")+" HP","tag hp"));
   const star=el("button",c.star==="Yes"?"⭐":"☆","star");star.type="button";star.setAttribute("aria-label",c.star==="Yes"?"Remove from important":"Mark as important");
   star.onclick=async()=>{star.disabled=true;const {id,...data}=c;
     try{await db.collection("customers").doc(id).set({...data,star:c.star==="Yes"?"":"Yes"})}catch(x){star.disabled=false;$("status").textContent="Couldn't update the star. Try again."}};
@@ -750,7 +748,7 @@ function paintDetail(){
   const grid=el("div",null,"dgrid");
   const cell=(label,val,wide,copy)=>{if(!val)return;const x=el("div",null,"dcell"+(wide?" wide":"")),h=el("div",null,"meta");h.append(el("span",label,"muted"));if(copy)h.append(copyBtn(copy===true?val:copy));x.append(h,el("strong",val));grid.append(x)};
   cell("📅 Next Call / Visit",dueKey(c)?dmy(dueKey(c)):"Not Scheduled");
-  cell("🏭 Machine",[c.brand,c.model,c.hp&&String(c.hp).replace(/\s*hp$/i,"")+" HP"].filter(Boolean).join(" · "));
+  cell("🏭 Machine",[c.brand,c.model].filter(Boolean).join(" · "));
   cell("🧾 GST",c.gst,false,true);cell("✉️ Email",c.cemail,false,true);cell("🎯 Next Expansion",c.plan);
   cell("📍 Address",[c.address,c.gmap&&"("+c.gmap.replace(/^GPS:\s*/i,"")+")"].filter(Boolean).join(" "),true,c.address||true);
   cell("💬 Remark",c.remark,true);
@@ -827,11 +825,14 @@ $("q").oninput=render;$("tf").onchange=render;
 
 $("export").onclick=async()=>{
   const cell=v=>{v=String(v||"");if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
-  const n=Math.max(1,...items.map(c=>contactsOf(c).length)),slots=[...Array(n).keys()];
-  const dmy=c=>{const t=new Date(c.created||"");if(isNaN(t))return "";const z=n=>String(n).padStart(2,"0");return z(t.getDate())+"-"+z(t.getMonth()+1)+"-"+t.getFullYear()};
-  const head=["Date Added",...FIELDS.map(f=>f[1]),...slots.flatMap(i=>CF.map(([k])=>"Contact "+(i+1)+" "+k))];
-  const csv=[head.map(cell),...items.map(c=>{const p=contactsOf(c);return[cell(dmy(c)),...FIELDS.map(([k])=>cell(value(c,k))),...slots.flatMap(i=>CF.map(([k])=>cell(p[i]&&p[i][k])))]})].map(r=>r.join(",")).join("\r\n");
-  try{await downloads.save({filename:"customers.csv",data:"﻿"+csv})}catch(x){if(x.code!=="declined")$("status").textContent="Couldn't download the file here."}
+  const head=["Company Name","Customer Name","Contact Number","GST Details","Email ID","Address","Remarks"];
+  const rows=[];
+  items.slice().sort((a,b)=>born(b)-born(a)).forEach(c=>{
+    const ps=contactsOf(c).filter(filled),list=ps.length?ps:[{}];
+    list.forEach(p=>rows.push([c.company,p.name,p.mobile,c.gst,p.email||c.cemail,c.address,c.remark]));
+  });
+  const csv=[head,...rows].map(r=>r.map(cell).join(",")).join("\r\n");
+  try{await downloads.save({filename:"customers.csv",data:"\ufeff"+csv})}catch(x){if(x.code!=="declined")$("status").textContent="Couldn't download the file here."}
 };
 function parseCSV(t){
   const rows=[];let r=[],v="",q=false;t=t.replace(/^﻿/,"");
