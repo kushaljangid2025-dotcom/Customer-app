@@ -833,11 +833,12 @@ $("q").oninput=render;$("tf").onchange=render;
 
 $("export").onclick=async()=>{
   const cell=v=>{v=String(v||"");if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
-  const head=["Company Name","Customer Name","Contact Number","GST Details","Email ID","Address","Remarks"];
+  const dmy=c=>{const t=new Date(c.created||"");if(isNaN(t))return "";const z=n=>String(n).padStart(2,"0");return z(t.getDate())+"-"+z(t.getMonth()+1)+"-"+t.getFullYear()};
+  const head=["Date","Company Name","Customer Name","Contact Number","GST Details","Email ID","Address","Currently Using Product","Remarks"];
   const rows=[];
   items.slice().sort((a,b)=>born(b)-born(a)).forEach(c=>{
     const ps=contactsOf(c).filter(filled),list=ps.length?ps:[{}];
-    list.forEach(p=>rows.push([c.company,p.name,p.mobile,c.gst,p.email||c.cemail,c.address,c.remark]));
+    list.forEach(p=>rows.push([dmy(c),c.company,p.name,p.mobile,c.gst,p.email||c.cemail,c.address,[c.brand,c.model].filter(Boolean).join(" - "),c.remark]));
   });
   const csv=[head,...rows].map(r=>r.map(cell).join(",")).join("\r\n");
   try{await downloads.save({filename:"customers.csv",data:"\ufeff"+csv})}catch(x){if(x.code!=="declined")$("status").textContent="Couldn't download the file here."}
