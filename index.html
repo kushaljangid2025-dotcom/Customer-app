@@ -259,7 +259,7 @@ body.noauth>header,body.noauth>main,body.noauth>#add,body.noauth>dialog:not(#aut
     <section id="due"></section>
   </div>
 </dialog>
-<dialog id="mdlg" class="drawer">
+<dialog id="sidemenu" class="drawer">
   <div class="top"><h2>☰ Menu</h2><button type="button" id="menuclose" aria-label="Close">✕</button></div>
   <div class="menulist" id="menulist">
     <button type="button" id="lockbtn" aria-label="PIN lock">🔒 PIN / Fingerprint Lock</button>
@@ -305,6 +305,8 @@ body.noauth>header,body.noauth>main,body.noauth>#add,body.noauth>dialog:not(#aut
       <select id="dsel" aria-label="Saved drafts"></select>
       <input id="dname" placeholder="Draft का नाम, जैसे: Offer" maxlength="60" aria-label="Draft name">
       <textarea id="dtext" rows="5" maxlength="2000" aria-label="Message" placeholder="नमस्ते {name} जी, ..."></textarea>
+      <div class="row"><button type="button" id="dpdf">📎 PDF जोड़ें</button><input type="file" id="dpdff" accept="application/pdf,.pdf" hidden></div>
+      <div id="dfilebox" class="row" hidden><strong id="dfname"></strong><button type="button" id="dfopen">👁️ Open</button><button type="button" id="dfshare">📤 PDF भेजें</button><button type="button" id="dfdel">✕ हटाएँ</button></div>
       <div class="muted">{name} की जगह contact का नाम और {company} की जगह company का नाम आएगा।</div>
       <div class="row"><button type="button" class="primary" id="dsave">Save draft</button><button type="button" class="danger" id="ddel">Delete draft</button></div>
       <div class="muted" id="dnote" role="status"></div>
@@ -581,7 +583,7 @@ function render(){
 function link(text,href,cls){const a=el("a",text,cls);a.href=href;a.target="_blank";a.rel="noopener";return a}
 function line(label,v){const p=el("div",null,"line");p.append(el("strong",label+": "),document.createTextNode(v));return p}
 function waNumber(m){let n=String(m).split(/[,\/;]/)[0].replace(/\D/g,"").replace(/^0+/,"");if(n.length===10)n="91"+n;return n.length>=11&&n.length<=15?n:""}
-let drafts=[],draftId="";
+let drafts=[],draftId="",dfile=null;
 const picked=new Set(),sent=new Set();
 const activeText=()=>(drafts.find(d=>d.id===draftId)||{}).text||"";
 const fill=(t,c,p)=>String(t).replace(/\{name\}/gi,()=>p.name||"Sir/Madam").replace(/\{company\}/gi,()=>c.company||"");
@@ -612,15 +614,34 @@ function paintDrafts(){
   $("dsel").replaceChildren(new Option("+ नया draft",""),...drafts.map(d=>new Option(d.name,d.id)));
   $("dsel").value=drafts.some(d=>d.id===draftId)?draftId:"";
 }
+function paintFile(){
+  $("dfilebox").hidden=!dfile;if(dfile)$("dfname").textContent="📎 "+dfile.name+" ("+Math.max(1,Math.round(dfile.size/1024))+" KB)";
+  $("dfshare").hidden=!(navigator.canShare&&dfile);
+}
+const dfBlob=()=>{const b=atob(dfile.data.split(",")[1]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new File([u],dfile.name,{type:"application/pdf"})};
+$("dpdf").onclick=()=>$("dpdff").click();
+$("dpdff").onchange=()=>{
+  const f=$("dpdff").files[0];$("dpdff").value="";if(!f)return;
+  if(!/pdf$/i.test(f.type)&&!/\.pdf$/i.test(f.name)){$("dnote").textContent="सिर्फ़ PDF फ़ाइल चुनें।";return}
+  if(f.size>3*1024*1024){$("dnote").textContent="PDF 3 MB से छोटी होनी चाहिए।";return}
+  const r=new FileReader();r.onload=()=>{dfile={name:f.name,size:f.size,data:r.result};paintFile();$("dnote").textContent="PDF जुड़ गई। अब Save draft दबाएँ।"};r.readAsDataURL(f);
+};
+$("dfdel").onclick=()=>{dfile=null;paintFile();$("dnote").textContent="PDF हटाई। Save draft दबाएँ।"};
+$("dfopen").onclick=()=>{if(!dfile)return;const u=URL.createObjectURL(dfBlob());window.open(u,"_blank")||(location.href=u)};
+$("dfshare").onclick=async()=>{
+  if(!dfile)return;const f=dfBlob();
+  try{if(navigator.canShare({files:[f]}))await navigator.share({files:[f],text:$("dtext").value.replace(/\{name\}|\{company\}/g,"").trim()});else $("dnote").textContent="इस phone में PDF share नहीं हो सकती। Open करके भेजें।"}
+  catch(x){if(x&&x.name!=="AbortError")$("dnote").textContent="PDF share नहीं हुई।"}
+};
 function pickDraft(id){
-  draftId=id;const d=drafts.find(x=>x.id===id)||{};
+  draftId=id;const d=drafts.find(x=>x.id===id)||{};dfile=d.file||null;paintFile();
   $("dname").value=d.name||"";$("dtext").value=d.text||"";$("dnote").textContent="";$("ddel").textContent="Delete draft";delete $("ddel").dataset.sure;
   try{localStorage.setItem("active-draft",id)}catch(x){}
   sent.clear();paintDrafts();paintList();render();
 }
 function setDrafts(list){
   drafts=list.sort((a,b)=>String(a.name).localeCompare(String(b.name)));paintDrafts();
-  if(!$("mdlg").open){const d=drafts.find(x=>x.id===draftId)||{};$("dname").value=d.name||"";$("dtext").value=d.text||""}
+  if(!$("mdlg").open){const d=drafts.find(x=>x.id===draftId)||{};$("dname").value=d.name||"";$("dtext").value=d.text||"";dfile=d.file||null;paintFile()}
   render();
 }
 try{draftId=localStorage.getItem("active-draft")||""}catch(x){}
@@ -640,8 +661,8 @@ $("dsave").onclick=async()=>{
   if(!text){$("dnote").textContent="पहले message लिखें।";return}
   $("dsave").disabled=true;
   try{const col=db.collection("drafts"),ref=drafts.some(d=>d.id===draftId)?col.doc(draftId):col.doc();
-    await ref.set({name,text});draftId=ref.id;
-    if(!drafts.some(d=>d.id===ref.id))drafts.push({id:ref.id,name,text});
+    await ref.set(dfile?{name,text,file:dfile}:{name,text});draftId=ref.id;
+    const ex=drafts.find(d=>d.id===ref.id);if(ex){ex.name=name;ex.text=text;ex.file=dfile||undefined}else drafts.push({id:ref.id,name,text,file:dfile||undefined});
     pickDraft(ref.id);$("dnote").textContent="Draft save हो गया।"}
   catch(x){$("dnote").textContent="Draft save नहीं हुआ। दोबारा कोशिश करें।"}
   $("dsave").disabled=false;
@@ -1065,9 +1086,9 @@ function unlock(){mode="";document.body.classList.remove("locked");$("pindlg").c
 const locked=()=>mode==="unlock"||mode==="recover";
 $("pindlg").addEventListener("cancel",e=>{if(locked()||mode==="code"||(mode==="set"&&mustPin))e.preventDefault()});
 $("pindlg").addEventListener("close",()=>{if(!$("pindlg").open&&(locked()||mode==="code"||(mode==="set"&&mustPin)))$("pindlg").showModal()});
-$("menubtn").onclick=()=>$("mdlg").showModal();$("menuclose").onclick=()=>$("mdlg").close();
-$("mdlg").addEventListener("click",e=>{const b=e.target.closest("button");if(b&&["lockbtn","msgbtn","export","bkp","abk","imp"].includes(b.id))setTimeout(()=>$("mdlg").close(),0);if(e.target===$("mdlg"))$("mdlg").close()});
-$("rfile").addEventListener("change",()=>$("mdlg").close());
+$("menubtn").onclick=()=>$("sidemenu").showModal();$("menuclose").onclick=()=>$("sidemenu").close();
+$("sidemenu").addEventListener("click",e=>{const b=e.target.closest("button");if(b&&["lockbtn","msgbtn","export","bkp","abk","imp"].includes(b.id))setTimeout(()=>$("sidemenu").close(),0);if(e.target===$("sidemenu"))$("sidemenu").close()});
+$("rfile").addEventListener("change",()=>$("sidemenu").close());
 $("bellbtn").onclick=()=>$("ndlg").showModal();$("nclose").onclick=()=>$("ndlg").close();
 $("lockbtn").onclick=()=>pinScreen(getPin()?"manage":"set");
 $("pcancel").onclick=()=>unlock();
@@ -1099,7 +1120,7 @@ $("pok").onclick=async()=>{
 };
 document.addEventListener("visibilitychange",()=>{
   if(document.hidden)hiddenAt=Date.now();
-  else if(getPin()&&hiddenAt&&Date.now()-hiddenAt>15000&&Date.now()-pickAt>180000&&!locked()&&!document.body.classList.contains("noauth"))pinScreen("unlock");
+  else if(getPin()&&hiddenAt&&Date.now()-hiddenAt>60000&&Date.now()-pickAt>180000&&!locked()&&!document.body.classList.contains("noauth"))pinScreen("unlock");
 });
 if(getPin())pinScreen("unlock");
 
