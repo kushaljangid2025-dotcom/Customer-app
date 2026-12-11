@@ -309,9 +309,10 @@ body.noauth>header,body.noauth>main,body.noauth>#add,body.noauth>dialog:not(#aut
       <select id="dsel" aria-label="Saved drafts"></select>
       <input id="dname" placeholder="Draft का नाम, जैसे: Offer" maxlength="60" aria-label="Draft name">
       <textarea id="dtext" rows="5" maxlength="2000" aria-label="Message" placeholder="नमस्ते {name} जी, ..."></textarea>
-      <div class="row"><button type="button" id="dpdf">📎 PDF जोड़ें</button><input type="file" id="dpdff" accept="application/pdf,.pdf" hidden></div>
-      <div id="dfilebox" class="row" hidden><strong id="dfname"></strong><button type="button" id="dfopen">👁️ Open</button><button type="button" id="dfshare">📤 PDF भेजें</button><button type="button" id="dfdel">✕ हटाएँ</button></div>
-      <div class="muted">{name} की जगह contact का नाम और {company} की जगह company का नाम आएगा।</div>
+      <div class="row"><button type="button" id="dpdf">📎 PDF जोड़ें (एक या ज़्यादा)</button><input type="file" id="dpdff" accept="application/pdf,.pdf" multiple hidden></div>
+      <div id="dfilebox" class="stack" hidden><div id="dfilelist" class="stack"></div><button type="button" id="dfshare">📤 सारी PDF भेजें</button></div>
+      
+<div class="muted">{name} की जगह contact का नाम और {company} की जगह company का नाम आएगा।</div>
       <div class="row"><button type="button" class="primary" id="dsave">Save draft</button><button type="button" class="danger" id="ddel">Delete draft</button></div>
       <div class="muted" id="dnote" role="status"></div>
     </section>
@@ -323,6 +324,7 @@ body.noauth>header,body.noauth>main,body.noauth>#add,body.noauth>dialog:not(#aut
     </section>
     <section>
       <h3>3. एक-एक करके भेजें</h3>
+      <div id="pdfnote" class="muted" role="status"></div>
       <a class="btn wa" id="mnext" target="_blank" rel="noopener"></a>
       <div class="muted">हर बार WhatsApp खुलेगा। वहाँ Send दबाएँ, फिर वापस आकर अगला भेजें। ड्राफ्ट में PDF हो तो message उसके साथ जाएगा (PDF वाले में WhatsApp में customer का नाम खुद चुनना होगा)।</div>
     </section>
@@ -590,7 +592,8 @@ function render(){
 function link(text,href,cls){const a=el("a",text,cls);a.href=href;a.target="_blank";a.rel="noopener";return a}
 function line(label,v){const p=el("div",null,"line");p.append(el("strong",label+": "),document.createTextNode(v));return p}
 function waNumber(m){let n=String(m).split(/[,\/;]/)[0].replace(/\D/g,"").replace(/^0+/,"");if(n.length===10)n="91"+n;return n.length>=11&&n.length<=15?n:""}
-let drafts=[],draftId="",dfile=null;
+let drafts=[],draftId="",dfiles=[];
+const filesOf=d=>Array.isArray(d&&d.files)?d.files:(d&&d.file?[d.file]:[]);
 const picked=new Set(),sent=new Set();
 const activeText=()=>(drafts.find(d=>d.id===draftId)||{}).text||"";
 const fill=(t,c,p)=>String(t).replace(/\{name\}/gi,()=>p.name||"Sir/Madam").replace(/\{company\}/gi,()=>c.company||"");
@@ -603,7 +606,7 @@ function recipients(){
   }
   return out;
 }
-const withPdf=()=>!!(dfile&&navigator.canShare);
+const withPdf=()=>!!(dfiles.length&&navigator.canShare);
 function paintNext(){
   const chosen=recipients().filter(r=>picked.has(r.key)),left=chosen.filter(r=>!sent.has(r.key)),a=$("mnext"),text=$("dtext").value.trim();
   if(left.length&&text){a.href=waLink(left[0].n,text,left[0].c,left[0].p);a.textContent=(withPdf()?"📎 PDF + Message भेजें: ":"अगला भेजें: ")+(left[0].p.name||title(left[0].c))+" ("+left.length+" बाकी)"}
@@ -623,34 +626,50 @@ function paintDrafts(){
   $("dsel").value=drafts.some(d=>d.id===draftId)?draftId:"";
 }
 function paintFile(){
-  $("dfilebox").hidden=!dfile;if(dfile)$("dfname").textContent="📎 "+dfile.name+" ("+Math.max(1,Math.round(dfile.size/1024))+" KB)";
-  $("dfshare").hidden=!(navigator.canShare&&dfile);
+  const box=$("dfilebox"),n=dfiles.length;box.hidden=!n;
+  $("dfilelist").replaceChildren(...dfiles.map((f,i)=>{
+    const row=el("div",null,"row"),op=el("button","👁️ Open"),rm=el("button","✕ हटाएँ");
+    op.type=rm.type="button";op.onclick=()=>{const u=URL.createObjectURL(dfBlob(f));window.open(u,"_blank")||(location.href=u)};
+    rm.onclick=()=>{dfiles.splice(i,1);paintFile();$("dnote").textContent="PDF हटाई। Save draft दबाएँ।"};
+    row.append(el("strong","📎 "+f.name+" ("+Math.max(1,Math.round(f.size/1024))+" KB)"),op,rm);return row}));
+  $("dfshare").hidden=!(navigator.canShare&&n);
+  const saved=filesOf(drafts.find(d=>d.id===draftId)),same=saved.length===n&&dfiles.every((f,i)=>saved[i]&&saved[i].name===f.name&&saved[i].size===f.size),pn=$("pdfnote");
+  pn.textContent=n?(!navigator.canShare?"⚠️ इस browser में PDF के साथ भेजना नहीं चलता। Chrome में खोलें।":same?"✅ "+n+" PDF जुड़ी हैं — message इनके साथ जाएगा।":"⚠️ PDF चुनी हैं पर draft में Save नहीं हुईं। ऊपर Save draft दबाएँ।"):"ℹ️ इस draft में PDF नहीं है, सिर्फ़ message जाएगा।";
   try{paintNext()}catch(x){}
 }
-const dfBlob=()=>{const b=atob(dfile.data.split(",")[1]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new File([u],dfile.name,{type:"application/pdf"})};
+const dfBlob=f=>{const b=atob(f.data.split(",")[1]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new File([u],f.name,{type:"application/pdf"})};
+const dfAll=()=>dfiles.map(dfBlob);
+const readFile=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok({name:f.name,size:f.size,data:r.result});r.onerror=no;r.readAsDataURL(f)});
 $("dpdf").onclick=()=>$("dpdff").click();
-$("dpdff").onchange=()=>{
-  const f=$("dpdff").files[0];$("dpdff").value="";if(!f)return;
-  if(!/pdf$/i.test(f.type)&&!/\.pdf$/i.test(f.name)){$("dnote").textContent="सिर्फ़ PDF फ़ाइल चुनें।";return}
-  if(f.size>3*1024*1024){$("dnote").textContent="PDF 3 MB से छोटी होनी चाहिए।";return}
-  const r=new FileReader();r.onload=()=>{dfile={name:f.name,size:f.size,data:r.result};paintFile();$("dnote").textContent="PDF जुड़ गई। अब Save draft दबाएँ।"};r.readAsDataURL(f);
+$("dpdff").onchange=async()=>{
+  const chosen=[...$("dpdff").files];$("dpdff").value="";if(!chosen.length)return;
+  const MAXN=6,MAXF=3*1024*1024,MAXT=9*1024*1024;let total=dfiles.reduce((a,f)=>a+f.size,0),added=0,skip=[];
+  for(const f of chosen){
+    if(!/pdf$/i.test(f.type)&&!/\.pdf$/i.test(f.name)){skip.push(f.name+" (PDF नहीं)");continue}
+    if(f.size>MAXF){skip.push(f.name+" (3 MB से बड़ी)");continue}
+    if(dfiles.length>=MAXN||total+f.size>MAXT){skip.push(f.name+" (जगह पूरी)");continue}
+    if(dfiles.some(x=>x.name===f.name&&x.size===f.size)){skip.push(f.name+" (पहले से जुड़ी)");continue}
+    try{dfiles.push(await readFile(f));total+=f.size;added++}catch(x){skip.push(f.name+" (पढ़ी नहीं गई)")}
+  }
+  paintFile();
+  const msg=added?added+" PDF जुड़ गईं":"कोई PDF नहीं जुड़ी",sk=skip.length?" छूटी: "+skip.join(", "):"";
+  if(added&&$("dtext").value.trim()){$("dnote").textContent=msg+", draft save हो रहा है…"+sk;$("dsave").click()}
+  else $("dnote").textContent=msg+(added?"। message लिखकर Save draft दबाएँ।":"।")+sk;
 };
-$("dfdel").onclick=()=>{dfile=null;paintFile();$("dnote").textContent="PDF हटाई। Save draft दबाएँ।"};
-$("dfopen").onclick=()=>{if(!dfile)return;const u=URL.createObjectURL(dfBlob());window.open(u,"_blank")||(location.href=u)};
 $("dfshare").onclick=async()=>{
-  if(!dfile)return;const f=dfBlob();
-  try{if(navigator.canShare({files:[f]}))await navigator.share({files:[f],text:$("dtext").value.replace(/\{name\}|\{company\}/g,"").trim()});else $("dnote").textContent="इस phone में PDF share नहीं हो सकती। Open करके भेजें।"}
+  if(!dfiles.length)return;const fl=dfAll();
+  try{if(navigator.canShare({files:fl}))await navigator.share({files:fl,text:$("dtext").value.replace(/\{name\}|\{company\}/g,"").trim()});else $("dnote").textContent="इस phone में PDF share नहीं हो सकती। Open करके भेजें।"}
   catch(x){if(x&&x.name!=="AbortError")$("dnote").textContent="PDF share नहीं हुई।"}
 };
 function pickDraft(id){
-  draftId=id;const d=drafts.find(x=>x.id===id)||{};dfile=d.file||null;paintFile();
+  draftId=id;const d=drafts.find(x=>x.id===id)||{};dfiles=filesOf(d).slice();paintFile();
   $("dname").value=d.name||"";$("dtext").value=d.text||"";$("dnote").textContent="";$("ddel").textContent="Delete draft";delete $("ddel").dataset.sure;
   try{localStorage.setItem("active-draft",id)}catch(x){}
   sent.clear();paintDrafts();paintList();render();
 }
 function setDrafts(list){
   drafts=list.sort((a,b)=>String(a.name).localeCompare(String(b.name)));paintDrafts();
-  if(!$("mdlg").open){const d=drafts.find(x=>x.id===draftId)||{};$("dname").value=d.name||"";$("dtext").value=d.text||"";dfile=d.file||null;paintFile()}
+  if(!$("mdlg").open){const d=drafts.find(x=>x.id===draftId)||{};$("dname").value=d.name||"";$("dtext").value=d.text||"";dfiles=filesOf(d).slice();paintFile()}
   render();
 }
 try{draftId=localStorage.getItem("active-draft")||""}catch(x){}
@@ -664,8 +683,8 @@ $("mnone").onclick=()=>{picked.clear();sent.clear();paintList()};
 $("mnext").onclick=async e=>{
   const r=recipients().find(r=>picked.has(r.key)&&!sent.has(r.key));
   if(r&&withPdf()&&$("mnext").hasAttribute("href")){
-    e.preventDefault();const f=dfBlob(),text=fill($("dtext").value.trim(),r.c,r.p);
-    try{if(!navigator.canShare({files:[f]}))throw 0;await navigator.share({files:[f],text});sent.add(r.key);paintList()}
+    e.preventDefault();const fl=dfAll(),text=fill($("dtext").value.trim(),r.c,r.p);
+    try{if(!navigator.canShare({files:fl}))throw 0;await navigator.share({files:fl,text});sent.add(r.key);paintList()}
     catch(x){if(x&&x.name==="AbortError")return;$("dnote").textContent="PDF share नहीं हो पाई। 'Open' से PDF खोलकर भेजें।"}
     return;
   }
@@ -676,8 +695,8 @@ $("dsave").onclick=async()=>{
   if(!text){$("dnote").textContent="पहले message लिखें।";return}
   $("dsave").disabled=true;
   try{const col=db.collection("drafts"),ref=drafts.some(d=>d.id===draftId)?col.doc(draftId):col.doc();
-    await ref.set(dfile?{name,text,file:dfile}:{name,text});draftId=ref.id;
-    const ex=drafts.find(d=>d.id===ref.id);if(ex){ex.name=name;ex.text=text;ex.file=dfile||undefined}else drafts.push({id:ref.id,name,text,file:dfile||undefined});
+    await ref.set(dfiles.length?{name,text,files:dfiles}:{name,text});draftId=ref.id;
+    const ex=drafts.find(d=>d.id===ref.id);if(ex){ex.name=name;ex.text=text;ex.files=dfiles.length?dfiles.slice():undefined;delete ex.file}else drafts.push({id:ref.id,name,text,files:dfiles.length?dfiles.slice():undefined});
     pickDraft(ref.id);$("dnote").textContent="Draft save हो गया।"}
   catch(x){$("dnote").textContent="Draft save नहीं हुआ। दोबारा कोशिश करें।"}
   $("dsave").disabled=false;
