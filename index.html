@@ -685,7 +685,7 @@ $("mnext").onclick=async e=>{
   if(r&&withPdf()&&$("mnext").hasAttribute("href")){
     e.preventDefault();const fl=dfAll(),text=fill($("dtext").value.trim(),r.c,r.p);
     try{if(!navigator.canShare({files:fl}))throw 0;await navigator.share({files:fl,text});sent.add(r.key);paintList()}
-    catch(x){if(x&&x.name==="AbortError")return;$("dnote").textContent="PDF share नहीं हो पाई। 'Open' से PDF खोलकर भेजें।"}
+    catch(x){if(x&&x.name==="AbortError"){$("dnote").textContent="Share बीच में रद्द हुआ, इसलिए इस कस्टमर को sent नहीं माना। फिर दबाएँ।";return}const why=x&&x.name?x.name+(x.message?": "+x.message:""):"share उपलब्ध नहीं";$("dnote").textContent="PDF share नहीं हो पाई ("+why+")। ऊपर '📤 सारी PDF भेजें' या 👁️ Open आज़माएँ।"}
     return;
   }
   if(r&&$("mnext").hasAttribute("href"))setTimeout(()=>{sent.add(r.key);paintList()},300);
