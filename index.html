@@ -606,10 +606,12 @@ function recipients(){
   }
   return out;
 }
-const withPdf=()=>!!(dfiles.length&&navigator.canShare);
+const linksMode=()=>!!(dfiles.length&&dfiles.every(f=>f.url));
+const withPdf=()=>!!(dfiles.length&&!linksMode()&&navigator.canShare);
+const pdfLinks=()=>dfiles.filter(f=>f.url).map(f=>"• "+f.name.replace(/\.pdf$/i,"")+"\n"+f.url).join("\n");
 function paintNext(){
   const chosen=recipients().filter(r=>picked.has(r.key)),left=chosen.filter(r=>!sent.has(r.key)),a=$("mnext"),text=$("dtext").value.trim();
-  if(left.length&&text){a.href=waLink(left[0].n,text,left[0].c,left[0].p);a.textContent=(withPdf()?"📎 PDF + Message भेजें: ":"अगला भेजें: ")+(left[0].p.name||title(left[0].c))+" ("+left.length+" बाकी)"}
+  if(left.length&&text){a.href=waLink(left[0].n,linksMode()?text+"\n\n📎 PDF / Brochure:\n"+pdfLinks():text,left[0].c,left[0].p);a.textContent=(linksMode()?"💬 WhatsApp (message + "+dfiles.length+" PDF link): ":withPdf()?"📎 PDF + Message भेजें: ":"अगला भेजें: ")+(left[0].p.name||title(left[0].c))+" ("+left.length+" बाकी)"}
   else{a.removeAttribute("href");a.textContent=!text?"पहले message लिखें":chosen.length?"सभी चुने हुए खोल दिए गए":"पहले customer चुनें"}
 }
 function paintList(){
@@ -629,27 +631,28 @@ function paintFile(){
   const box=$("dfilebox"),n=dfiles.length;box.hidden=!n;
   $("dfilelist").replaceChildren(...dfiles.map((f,i)=>{
     const row=el("div",null,"row"),op=el("button","👁️ Open"),rm=el("button","✕ हटाएँ");
-    op.type=rm.type="button";op.onclick=()=>{const u=URL.createObjectURL(dfBlob(f));window.open(u,"_blank")||(location.href=u)};
+    op.type=rm.type="button";op.onclick=()=>{if(f.url){window.open(f.url,"_blank")||(location.href=f.url);return}const u=URL.createObjectURL(dfBlob(f));window.open(u,"_blank")||(location.href=u)};
     rm.onclick=()=>{dfiles.splice(i,1);paintFile();$("dnote").textContent="PDF हटाई। Save draft दबाएँ।"};
     row.append(el("strong","📎 "+f.name+" ("+Math.max(1,Math.round(f.size/1024))+" KB)"),op,rm);return row}));
   $("dfshare").hidden=!(navigator.canShare&&n);
-  const saved=filesOf(drafts.find(d=>d.id===draftId)),same=saved.length===n&&dfiles.every((f,i)=>saved[i]&&saved[i].name===f.name&&saved[i].size===f.size),pn=$("pdfnote");
-  pn.textContent=n?(!navigator.canShare?"⚠️ इस browser में PDF के साथ भेजना नहीं चलता। Chrome में खोलें।":same?"✅ "+n+" PDF जुड़ी हैं — message इनके साथ जाएगा।":"⚠️ PDF चुनी हैं पर draft में Save नहीं हुईं। ऊपर Save draft दबाएँ।"):"ℹ️ इस draft में PDF नहीं है, सिर्फ़ message जाएगा।";
+  const old=!!(window.fileStore&&dfiles.some(f=>f.data&&!f.url)),saved=filesOf(drafts.find(d=>d.id===draftId)),same=!old&&saved.length===n&&dfiles.every((f,i)=>saved[i]&&saved[i].name===f.name&&saved[i].size===f.size),pn=$("pdfnote");
+  pn.textContent=n?(old?"⚠️ ये PDF पुराने तरीके से रखी हैं। WhatsApp पर सीधे link के साथ भेजने के लिए ऊपर Save draft दबाएँ।":!navigator.canShare?"⚠️ इस browser में PDF के साथ भेजना नहीं चलता। Chrome में खोलें।":same?(linksMode()?"✅ "+n+" PDF जुड़ी हैं — WhatsApp बटन दबाते ही message के साथ इनके link उसी कस्टमर को जाएँगे।":"✅ "+n+" PDF जुड़ी हैं — message इनके साथ जाएगा।"):"⚠️ PDF चुनी हैं पर draft में Save नहीं हुईं। ऊपर Save draft दबाएँ।"):"ℹ️ इस draft में PDF नहीं है, सिर्फ़ message जाएगा।";
   try{paintNext()}catch(x){}
 }
 const dfBlob=f=>{const b=atob(f.data.split(",")[1]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new File([u],f.name,{type:"application/pdf"})};
 const dfAll=()=>dfiles.map(dfBlob);
+const dfAllAsync=async()=>Promise.all(dfiles.map(async f=>{if(f.data)return dfBlob(f);const r=await fetch(f.url);if(!r.ok)throw new Error("PDF डाउनलोड नहीं हुई");return new File([await r.blob()],f.name,{type:"application/pdf"})}));
 const readFile=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok({name:f.name,size:f.size,data:r.result});r.onerror=no;r.readAsDataURL(f)});
 $("dpdf").onclick=()=>$("dpdff").click();
 $("dpdff").onchange=async()=>{
   const chosen=[...$("dpdff").files];$("dpdff").value="";if(!chosen.length)return;
-  const MAXN=6,MAXF=3*1024*1024,MAXT=9*1024*1024;let total=dfiles.reduce((a,f)=>a+f.size,0),added=0,skip=[];
+  const up=!!window.fileStore,MAXN=up?8:6,MAXF=(up?15:3)*1024*1024,MAXT=(up?60:9)*1024*1024;let total=dfiles.reduce((a,f)=>a+f.size,0),added=0,skip=[];
   for(const f of chosen){
     if(!/pdf$/i.test(f.type)&&!/\.pdf$/i.test(f.name)){skip.push(f.name+" (PDF नहीं)");continue}
-    if(f.size>MAXF){skip.push(f.name+" (3 MB से बड़ी)");continue}
+    if(f.size>MAXF){skip.push(f.name+" ("+(up?15:3)+" MB से बड़ी)");continue}
     if(dfiles.length>=MAXN||total+f.size>MAXT){skip.push(f.name+" (जगह पूरी)");continue}
     if(dfiles.some(x=>x.name===f.name&&x.size===f.size)){skip.push(f.name+" (पहले से जुड़ी)");continue}
-    try{dfiles.push(await readFile(f));total+=f.size;added++}catch(x){skip.push(f.name+" (पढ़ी नहीं गई)")}
+    try{$("dnote").textContent="PDF जुड़ रही है: "+f.name+"…";dfiles.push(up?await window.fileStore.upload(f):await readFile(f));total+=f.size;added++}catch(x){skip.push(f.name+(up?" (upload नहीं हुई, Internet देखें)":" (पढ़ी नहीं गई)"))}
   }
   paintFile();
   const msg=added?added+" PDF जुड़ गईं":"कोई PDF नहीं जुड़ी",sk=skip.length?" छूटी: "+skip.join(", "):"";
@@ -657,7 +660,7 @@ $("dpdff").onchange=async()=>{
   else $("dnote").textContent=msg+(added?"। message लिखकर Save draft दबाएँ।":"।")+sk;
 };
 $("dfshare").onclick=async()=>{
-  if(!dfiles.length)return;const fl=dfAll();
+  if(!dfiles.length)return;let fl;try{fl=await dfAllAsync()}catch(x){$("dnote").textContent="PDF तैयार नहीं हुई। Internet देखें।";return}
   try{if(navigator.canShare({files:fl}))await navigator.share({files:fl,text:$("dtext").value.replace(/\{name\}|\{company\}/g,"").trim()});else $("dnote").textContent="इस phone में PDF share नहीं हो सकती। Open करके भेजें।"}
   catch(x){if(x&&x.name!=="AbortError")$("dnote").textContent="PDF share नहीं हुई।"}
 };
@@ -694,7 +697,10 @@ $("dsave").onclick=async()=>{
   const text=$("dtext").value.trim(),name=$("dname").value.trim()||text.slice(0,30);
   if(!text){$("dnote").textContent="पहले message लिखें।";return}
   $("dsave").disabled=true;
-  try{const col=db.collection("drafts"),ref=drafts.some(d=>d.id===draftId)?col.doc(draftId):col.doc();
+  try{
+    if(window.fileStore&&dfiles.some(f=>f.data&&!f.url)){$("dnote").textContent="PDF सर्वर पर रखी जा रही हैं…";
+      for(let i=0;i<dfiles.length;i++)if(dfiles[i].data&&!dfiles[i].url)dfiles[i]=await window.fileStore.upload(dfBlob(dfiles[i]))}
+    const col=db.collection("drafts"),ref=drafts.some(d=>d.id===draftId)?col.doc(draftId):col.doc();
     await ref.set(dfiles.length?{name,text,files:dfiles}:{name,text});draftId=ref.id;
     const ex=drafts.find(d=>d.id===ref.id);if(ex){ex.name=name;ex.text=text;ex.files=dfiles.length?dfiles.slice():undefined;delete ex.file}else drafts.push({id:ref.id,name,text,files:dfiles.length?dfiles.slice():undefined});
     pickDraft(ref.id);$("dnote").textContent="Draft save हो गया।"}
@@ -937,14 +943,30 @@ $("abk").onclick=async()=>{
     }));
   }catch(x){$("anote").textContent="Backup list नहीं मिली। Internet देखें।"}
 };
+const nz=v=>String(v||"").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
+function fromLeads(leads){
+  const have=new Set(items.map(c=>nz(c.company)).filter(Boolean)),gsts=new Set(items.map(c=>c.gst).filter(Boolean)),out=[];let skipped=0;
+  for(const x of leads){
+    const company=String(x.companyName||"").trim(),gst=String(x.gstNumber||"").toUpperCase().replace(/\s/g,"");
+    if((nz(company)&&have.has(nz(company)))||(gst&&gsts.has(gst))){skipped++;continue}
+    const loc=String(x.location||"").trim(),fu=String(x.followupDate||""),m=fu.match(/^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/);
+    const plan=[x.requiredNote,/^(yes|no)$/i.test(String(x.nextExpansion||"").trim())?"":x.nextExpansion].map(v=>String(v||"").trim()).filter(Boolean).join(" · ");
+    const contacts=splitContacts((x.contacts||[]).map(p=>({name:p.name||"",designation:p.designation||"",mobile:p.phone||p.mobile||"",email:p.email||""})).filter(filled));
+    out.push({id:"imp"+String(x.id||Math.random().toString(36).slice(2)),company,type:fixType(x.leadType)||"New",cemail:x.companyEmail||"",gst:GST.test(gst)?gst:"",brand:x.brandName||"",model:x.modelName||"",
+      address:/^GPS:/i.test(loc)?"":loc,gmap:x.gps||"",future:x.futureReq==="Yes"?"Yes":"No",status:x.interestStatus||"",plan,priority:["High","Medium","Low"].includes(x.priority)?x.priority:"Medium",
+      followup:m?m[1]:"",followtime:m&&m[2]?m[2]:"",remark:x.remark||"",contacts,photo:typeof x.photo==="string"&&x.photo.startsWith("data:image")?x.photo:"",created:x.updatedAt||new Date().toISOString()});
+    if(nz(company))have.add(nz(company));if(gst)gsts.add(gst);
+  }
+  return {app:"customer-tracker",customers:out,skipped};
+}
 $("rfile").onchange=async()=>{
   const f=$("rfile").files[0];if(!f)return;
-  let j;try{j=JSON.parse(await f.text());if(j.app!=="customer-tracker"||!Array.isArray(j.customers))throw 0}catch(x){$("status").textContent="यह Backup फ़ाइल सही नहीं है।";return}
+  let j,skipped=0;try{j=JSON.parse(await f.text());if(Array.isArray(j.leads)&&!j.customers){j=fromLeads(j.leads);skipped=j.skipped}if(j.app!=="customer-tracker"||!Array.isArray(j.customers))throw 0}catch(x){$("status").textContent="यह Backup फ़ाइल सही नहीं है।";return}
   $("rst").disabled=true;let n=0;
   try{
     for(const [name,list] of [["customers",j.customers],["reminders",j.reminders||[]],["activities",j.activities||[]]])
       for(const {id,...data} of list){if(!id)continue;await db.collection(name).doc(id).set(data);if(name==="customers")n++;$("status").textContent="Restore हो रहा है… "+n}
-    $("status").textContent="✅ Restore पूरा: "+n+" customers वापस आ गए।";
+    $("status").textContent="✅ Restore पूरा: "+n+" customers वापस आ गए।"+(skipped?" ("+skipped+" पहले से थे, छोड़े गए)":"");
   }catch(x){$("status").textContent="Restore बीच में रुक गया ("+n+" customers हुए)। दोबारा कोशिश करें।"}
   $("rst").disabled=false;
 };
@@ -1368,6 +1390,14 @@ function startCloud(){
       for(let i=0;i<rows.length;i+=20)await upsert(rows.slice(i,i+20));
       n=rows.filter(x=>x.collection==="customers").length;await load();return n}
   };
+  window.fileStore={async upload(file){
+    const t=await token(),uid=JSON.parse(atob(t.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).sub;
+    const safe=file.name.replace(/\.pdf$/i,"").normalize("NFKD").replace(/[^A-Za-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,40)||"file";
+    const path=uid+"/"+Math.random().toString(36).slice(2,8)+"-"+safe+".pdf";
+    const r=await fetch(SB_URL+"/storage/v1/object/brochures/"+path,{method:"POST",headers:{apikey:SB_KEY,Authorization:"Bearer "+t,"Content-Type":"application/pdf","x-upsert":"false"},body:file});
+    if(!r.ok)throw new Error("upload "+r.status);
+    return {name:file.name,size:file.size,url:SB_URL+"/storage/v1/object/public/brochures/"+path};
+  }};
   $("gps").hidden=false;
   setupScan(cloudAI);
   $("pushbox").hidden=false;$("pushbtn").onclick=()=>pushOn(false);
