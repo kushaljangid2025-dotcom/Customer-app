@@ -730,6 +730,7 @@ function row(c){
   else top.append(el("div",Array.from(title(c))[0].toUpperCase(),"avatar"));
   const who=el("div",null,"who");
   who.append(el("div",title(c),"cname"));
+  if(c.company){const cb=copyBtn(c.company,"Copy नाम");cb.addEventListener("click",e=>e.stopPropagation());who.append(cb)}
   if(first.name&&c.company)who.append(el("div",first.name,"pname"));
   if(first.designation)who.append(el("div",first.designation,"role"));
   top.append(who);top.onclick=()=>openDetail(c.id);
@@ -837,7 +838,8 @@ function paintDetail(){
   cell("💬 Remark",c.remark,true);
   const t0=new Date(c.created||"");
   cell("🗓️ Added","No. "+(numOf.get(c.id)||"")+(isNaN(t0)?"":" · "+new Date(c.created).toLocaleDateString("en-GB",{day:"2-digit",month:"2-digit",year:"numeric"})));
-  head.replaceChildren(el("div",title(c),"cname"),tags);
+  const nm=el("div",null,"row");nm.append(el("div",title(c),"cname"));if(c.company)nm.append(copyBtn(c.company,"Company नाम Copy"));
+  head.replaceChildren(nm,tags);
   if(safePhoto(c.photo)){const im=el("img",null,"bigphoto");im.src=c.photo;im.alt="Photo of "+title(c);head.append(im)}
   head.append(grid);
   {const all=el("div",null,"row");all.append(copyBtn(text(c),"सारी details Copy (Company, GST, Address, Contacts)"));head.append(all)}
